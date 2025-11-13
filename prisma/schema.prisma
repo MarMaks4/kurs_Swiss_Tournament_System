@@ -1,0 +1,100 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Модель пользователя системы
+model User {
+  id           String       @id @default(cuid())        // Уникальный идентификатор
+  email        String       @unique                     // Уникальный email пользователя
+  password     String                                   // Хеш пароля
+  name         String?                                  // Имя пользователя (опционально)
+  createdAt    DateTime     @default(now())             // Дата создания
+  updatedAt    DateTime     @updatedAt                  // Дата последнего обновления
+  tournaments  Tournament[]                             // Список турниров пользователя
+
+  @@map("users") // Сопоставление с таблицей "users" в БД
+}
+
+// Модель турнира
+model Tournament {
+  id           String       @id @default(cuid())        // Уникальный идентификатор турнира
+  name         String                                   // Название турнира
+  description  String?                                  // Описание турнира (опционально)
+  roundsCount  Int                                      // Планируемое количество туров
+  currentRound Int          @default(0)                 // Текущий тур (0 - турнир еще не начат)
+  isCompleted  Boolean      @default(false)             // Флаг завершения турнира
+  createdAt    DateTime     @default(now())             // Дата создания турнира
+  updatedAt    DateTime     @updatedAt                  // Дата последнего обновления
+  ownerId      String                                   // ID владельца турнира
+  owner        User         @relation(fields: [ownerId], references: [id], onDelete: Cascade) // Связь с владельцем
+  participants Participant[]                            // Список участников турнира
+  rounds       Round[]                                  // Список туров турнира
+
+  @@map("tournaments") // Сопоставление с таблицей "tournaments" в БД
+}
+
+// Модель участника турнира
+model Participant {
+  id           String      @id @default(cuid())         // Уникальный идентификатор участника
+  firstName    String                                   // Имя участника
+  lastName     String                                   // Фамилия участника
+  rating       Int         @default(0)                  // Рейтинг игрока (по умолчанию 0)
+  tournamentId String                                   // ID турнира
+  tournament   Tournament  @relation(fields: [tournamentId], references: [id], onDelete: Cascade) // Связь с турниром
+  
+  // Статистика для расчетов по швейцарской системе
+  points       Float       @default(0.0)                // Накопленные очки (Float для учета ничьих 0.5)
+  buchholz     Float       @default(0.0)                // Коэффициент Бухгольца (сумма очков соперников)
+  
+  // Связи с матчами - участник может быть как первым, так и вторым игроком
+  matchesAsPlayer1 Match[] @relation("Player1Matches")  // Матчи где участник был player1
+  matchesAsPlayer2 Match[] @relation("Player2Matches")  // Матчи где участник был player2
+
+  @@map("participants") // Сопоставление с таблицей "participants" в БД
+}
+
+// Модель тура (раунда) турнира
+model Round {
+  id           String   @id @default(cuid())            // Уникальный идентификатор тура
+  roundNumber  Int                                      // Номер тура (1, 2, 3...)
+  tournamentId String                                   // ID турнира
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade) // Связь с турниром
+  matches      Match[]                                  // Список матчей в туре
+  isCompleted  Boolean  @default(false)                 // Флаг завершения тура
+
+  @@map("rounds") // Сопоставление с таблицей "rounds" в БД
+}
+
+
+// Модель матча между двумя участниками
+model Match {
+  id          String      @id @default(cuid())          // Уникальный идентификатор матча
+  roundId     String                                    // ID тура
+  round       Round       @relation(fields: [roundId], references: [id], onDelete: Cascade) // Связь с туром
+  
+  // Участники матча
+  player1Id   String                                    // ID первого игрока (белые в шахматах)
+  player1     Participant @relation("Player1Matches", fields: [player1Id], references: [id]) // Связь с первым игроком
+  player2Id   String                                    // ID второго игрока (черные в шахматах)  
+  player2     Participant @relation("Player2Matches", fields: [player2Id], references: [id]) // Связь со вторым игроком
+  
+  // Результат матча
+  result      MatchResult?                              // Результат матча (опционально - матч может быть не сыгран)
+  
+  // Номер доска (для порядка вывода в таблицах)
+  boardNumber Int?                                      // Номер доски/стола (опционально)
+
+  @@map("matches") // Сопоставление с таблицей "matches" в БД
+}
+
+// Перечисление возможных результатов матча
+enum MatchResult {
+  PLAYER1_WIN  // Победа первого игрока (1-0 в шахматах)
+  PLAYER2_WIN  // Победа второго игрока (0-1 в шахматах)
+  DRAW         // Ничья (0.5-0.5 в шахматах)
+}
